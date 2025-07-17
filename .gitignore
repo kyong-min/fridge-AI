@@ -1,0 +1,39 @@
+# Environment variables — never commit real keys
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Node.js / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env*.local
+
+# Claude Code local settings
+.claude/
+
+# macOS
+.DS_Store
+Icon*
+
+# IDE
+.vscode/
+*.code-workspace
+
+# Docker
+*.log
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Misc
+benchmark.py
