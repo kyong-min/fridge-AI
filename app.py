@@ -25,7 +25,9 @@ logger = logging.getLogger(__name__)
 
 INFERENCE_BACKEND = os.getenv("INFERENCE_BACKEND", "gemini")
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
-ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+
+_IMAGE_CACHE_MAX = 500       # max unique entries before eviction
 
 
 # ── 앱 시작/종료 시 백엔드 초기화 ──────────────────────────────
@@ -100,6 +102,15 @@ class RecipeResponse(BaseModel):
 
 # ── 엔드포인트 ────────────────────────────────────────────────
 
+def _cache_set(cache: dict, key: str, value) -> None:
+    if len(cache) >= _IMAGE_CACHE_MAX:
+        try:
+            cache.pop(next(iter(cache)))
+        except StopIteration:
+            pass
+    cache[key] = value
+
+
 def _sync_fetch_image(name: str) -> str:
     """Synchronous helper: tries DuckDuckGo → Korean Wikipedia → Unsplash."""
     if name in _IMAGE_CACHE:
@@ -134,7 +145,7 @@ def _sync_fetch_image(name: str) -> str:
             if results:
                 url = results[0].get("thumbnail") or results[0].get("image")
                 if url:
-                    _IMAGE_CACHE[name] = url
+                    _cache_set(_IMAGE_CACHE, name, url)
                     return url
     except Exception as e:
         logger.debug("DuckDuckGo image fetch failed for %s: %s", name, e)
@@ -149,16 +160,15 @@ def _sync_fetch_image(name: str) -> str:
             data = wiki_res.json()
             thumb = data.get("thumbnail", {}).get("source")
             if thumb:
-                # Replace pixel size with 400px
                 thumb = re.sub(r'/\d+px-', '/400px-', thumb)
-                _IMAGE_CACHE[name] = thumb
+                _cache_set(_IMAGE_CACHE, name, thumb)
                 return thumb
     except Exception as e:
         logger.debug("Wikipedia image fetch failed for %s: %s", name, e)
 
     # 3. Unsplash source fallback
     url = f"https://source.unsplash.com/600x400/?{urllib.parse.quote(name)},food"
-    _IMAGE_CACHE[name] = url
+    _cache_set(_IMAGE_CACHE, name, url)
     return url
 
 
@@ -189,7 +199,7 @@ async def recipe_image_proxy(name: str):
     url = await _fetch_food_image(name)
     try:
         data, ct = await asyncio.to_thread(_download_image_bytes, url)
-        _IMAGE_BYTES_CACHE[name] = (data, ct)
+        _cache_set(_IMAGE_BYTES_CACHE, name, (data, ct))
         return FastResponse(content=data, media_type=ct)
     except Exception as e:
         logger.warning("이미지 프록시 실패 (%s → %s): %s", name, url, e)
